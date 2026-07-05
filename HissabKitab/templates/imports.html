@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ meta.title }} — HissabKitab CRM{% endblock %}
+{% block content %}
+<div id="uploadMount"></div>
+<div class="panel">
+  <div class="panel-head"><h3>{{ meta.title }} Records</h3><span style="font-size:11px;color:var(--ink-soft)">Source: {{ meta.source }}</span></div>
+  <div class="panel-body"><div id="importTableMount"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const MODULE = {{ module|tojson }};
+  const TABLE_KEY = {{ meta.table_key|tojson }};
+  const FILTER_COLUMNS = {{ meta.filter_columns|tojson }};
+  const DATE_COLUMN = {{ (meta.date_column or '')|tojson }};
+
+  let table;
+  createUploadWidget(document.getElementById('uploadMount'), {
+    uploadUrl: '/imports/api/' + MODULE + '/upload',
+    onDone: () => table.load()
+  });
+
+  table = new DataTableModule({
+    tableKey: TABLE_KEY,
+    mount: document.getElementById('importTableMount'),
+    filterColumns: FILTER_COLUMNS,
+    dateColumn: DATE_COLUMN || null,
+    title: {{ meta.title|tojson }}
+  });
+})();
+</script>
+{% endblock %}

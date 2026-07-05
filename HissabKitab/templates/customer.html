@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Customer Master — HissabKitab CRM{% endblock %}
+{% block content %}
+<div class="panel">
+  <div class="panel-head"><h3>Customer Master</h3><span style="font-size:11px;color:var(--ink-soft)">Source: customer_master</span></div>
+  <div class="panel-body"><div id="custTableMount"></div></div>
+</div>
+<div class="panel">
+  <div class="panel-head"><h3>Contacts</h3><span style="font-size:11px;color:var(--ink-soft)" id="custContactHint">Select a customer to view contacts</span></div>
+  <div class="panel-body"><div id="custContactMount"></div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  let currentCust = null;
+  const CUST_COLUMNS = ['Client_ID', 'Client_Name', 'Status', 'Entity Type', 'Billing City', 'Billing State', 'Billing Phone', 'GSTIN', 'Preferred Payment Terms'];
+  const CUST_FIELDS = [
+    { name: 'Client_Name', label: 'Client Name' }, { name: 'Entity Type', label: 'Entity Type' },
+    { name: 'Status', label: 'Status' }, { name: 'Preferred Primary Contact', label: 'Primary Contact' },
+    { name: 'Billing Attention', label: 'Billing Attention' }, { name: 'Billing Address', label: 'Billing Address' },
+    { name: 'Billing City', label: 'Billing City' }, { name: 'Billing State', label: 'Billing State' },
+    { name: 'Billing zipCode', label: 'Billing Zip' }, { name: 'Billing Phone', label: 'Billing Phone' },
+    { name: 'Billing Email', label: 'Billing Email' }, { name: 'GSTIN', label: 'GSTIN' },
+    { name: 'PAN Number', label: 'PAN Number' }, { name: 'Preferred Payment Terms', label: 'Payment Terms' },
+    { name: 'Website', label: 'Website' }
+  ];
+
+  function customerFormRenderer(mount, existing, helpers) {
+    mount.innerHTML = `
+      <div class="form-grid" style="grid-template-columns:1fr;">
+        ${CUST_FIELDS.map(f => `<div class="form-field"><label>${escapeHtml(f.label)}</label><input class="input hf" data-f="${escapeAttr(f.name)}" value="${escapeAttr((existing && existing[f.name]) || '')}"></div>`).join('')}
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px;">
+        <button class="btn btn-primary" id="custSaveBtn">Save Customer</button>
+        <button class="btn" id="custCancelBtn">Cancel</button>
+        ${existing ? '<button class="btn btn-accent" id="custContactsBtn" type="button">View Contacts</button>' : ''}
+      </div>`;
+    mount.querySelector('#custCancelBtn').addEventListener('click', helpers.close);
+    const contactsBtn = mount.querySelector('#custContactsBtn');
+    if (contactsBtn) contactsBtn.addEventListener('click', () => loadContacts(existing));
+    mount.querySelector('#custSaveBtn').addEventListener('click', function () {
+      const data = {};
+      mount.querySelectorAll('.hf').forEach(inp => data[inp.dataset.f] = inp.value);
+      const url = existing ? '/customers/api/update/' + existing._id : '/customers/api/create';
+      apiPost(url, data).then(() => { toast(existing ? 'Customer updated' : 'Customer added', 'success'); helpers.close(); helpers.refresh(); })
+        .catch(e => toast(e.message, 'error'));
+    });
+  }
+
+  function loadContacts(cust) {
+    currentCust = cust;
+    document.getElementById('custContactHint').textContent = 'Contacts for ' + cust['Client_Name'];
+    const mount = document.getElementById('custContactMount');
+    mount.innerHTML = '<div style="text-align:right;margin-bottom:8px"><button class="btn btn-accent btn-sm" id="addContactBtn">+ Add Contact</button></div><div id="contactInner"></div>';
+    document.getElementById('addContactBtn').onclick = function () {
+      openFormModal({
+        title: 'Add Contact for ' + cust['Client_Name'],
+        fields: [
+          { name: 'Contact Name', label: 'Contact Name' }, { name: 'Department', label: 'Department' },
+          { name: 'Contact Designation', label: 'Designation' }, { name: 'Contact Mobile01', label: 'Mobile 1' },
+          { name: 'Contact Mobile02', label: 'Mobile 2' }, { name: 'Contact Email01', label: 'Email 1' },
+          { name: 'Contact Email02', label: 'Email 2' }, { name: 'Contact Type', label: 'Contact Type' }
+        ],
+        onSave: function (data, close) {
+          data['Client_ID'] = cust['Client_ID']; data['Client_Name'] = cust['Client_Name'];
+          apiPost('/customers/api/contacts', data).then(() => { toast('Contact added', 'success'); close(); renderContacts(); })
+            .catch(e => toast(e.message, 'error'));
+        }
+      });
+    };
+    renderContacts();
+  }
+
+  function renderContacts() {
+    apiGet('/customers/api/contacts/' + encodeURIComponent(currentCust['Client_ID'])).then(function (rows) {
+      const el = document.getElementById('contactInner');
+      if (!rows.length) { el.innerHTML = '<div class="empty-state">No contacts saved for this customer yet.</div>'; return; }
+      const cols = ['Contact Name', 'Department', 'Contact Designation', 'Contact Mobile01', 'Contact Email01', 'Contact Type'];
+      el.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+        cols.map(c => '<th>' + c + '</th>').join('') + '</tr></thead><tbody>' +
+        rows.map(r => '<tr>' + cols.map(c => '<td>' + formatCell(c, r[c]) + '</td>').join('') + '</tr>').join('') +
+        '</tbody></table></div>';
+    });
+  }
+
+  new DataTableModule({
+    tableKey: 'CUSTOMER_MASTER',
+    mount: document.getElementById('custTableMount'),
+    columns: CUST_COLUMNS,
+    filterColumns: ['Status', 'Entity Type', 'Billing State'],
+    title: 'Customer Master',
+    formRenderer: customerFormRenderer
+  });
+})();
+</script>
+{% endblock %}

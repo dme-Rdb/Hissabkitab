@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Users & Roles — HissabKitab CRM{% endblock %}
+{% block content %}
+<div class="panel">
+  <div class="panel-head">
+    <h3>Users &amp; Roles</h3>
+    <button class="btn btn-primary btn-sm" id="newUserBtn">+ New User</button>
+  </div>
+  <div class="panel-body">
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody id="usersBody">
+          {% for u in users %}
+          <tr data-id="{{ u._id }}">
+            <td>{{ u.name }}</td>
+            <td>{{ u.email }}</td>
+            <td>
+              <select class="input role-select" data-id="{{ u._id }}" style="width:auto;">
+                {% for r in roles %}<option value="{{ r }}" {% if u.role==r %}selected{% endif %}>{{ r|capitalize }}</option>{% endfor %}
+              </select>
+            </td>
+            <td>{% if u.active %}<span class="badge badge-open">Active</span>{% else %}<span class="badge badge-rejected">Disabled</span>{% endif %}</td>
+            <td>
+              {% if u.active %}<button class="btn btn-sm btn-danger toggle-active-btn" data-id="{{ u._id }}" data-action="deactivate">Disable</button>
+              {% else %}<button class="btn btn-sm btn-accent toggle-active-btn" data-id="{{ u._id }}" data-action="activate">Enable</button>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById('newUserBtn').addEventListener('click', function () {
+  openFormModal({
+    title: 'New User',
+    fields: [
+      { name: 'name', label: 'Full Name' },
+      { name: 'email', label: 'Email', type: 'email' },
+      { name: 'password', label: 'Temporary Password', type: 'password' },
+      { name: 'role', label: 'Role (admin / user)' }
+    ],
+    onSave: function (data, close) {
+      apiPost('/admin/users', data).then(function (res) {
+        if (!res.success) { toast(res.error, 'error'); return; }
+        toast('User created', 'success'); close(); window.location.reload();
+      });
+    }
+  });
+});
+
+document.querySelectorAll('.role-select').forEach(sel => {
+  sel.addEventListener('change', function () {
+    apiPost('/admin/users/' + sel.dataset.id + '/role', { role: sel.value }).then(res => {
+      if (res.success) toast('Role updated', 'success'); else toast(res.error, 'error');
+    });
+  });
+});
+
+document.querySelectorAll('.toggle-active-btn').forEach(btn => {
+  btn.addEventListener('click', function () {
+    apiPost('/admin/users/' + btn.dataset.id + '/' + btn.dataset.action, {}).then(() => window.location.reload());
+  });
+});
+</script>
+{% endblock %}

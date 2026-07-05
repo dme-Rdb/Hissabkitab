@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>{% block title %}HissabKitab CRM{% endblock %}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body>
+{% if current_user.is_authenticated %}
+<header class="topbar">
+  <div class="topbar-row1">
+    <div class="brand">
+      <div class="logo-mark">HK</div>
+      <div class="logo-text"><strong>HissabKitab</strong><span>Logistics CRM Suite</span></div>
+    </div>
+
+    <div class="global-search"><span>&#128269;</span>
+      <input id="globalSearch" placeholder="Quick search this module...">
+    </div>
+
+    <div class="topbar-right">
+      <span class="role-badge role-{{ current_user.role }}">{{ current_user.role|capitalize }}</span>
+      <div class="user-chip">
+        <span class="avatar">{{ current_user.email[0]|upper }}</span>
+        <span>{{ current_user.name }}</span>
+      </div>
+      <a class="btn btn-sm" href="{{ url_for('auth.logout') }}">Log out</a>
+    </div>
+  </div>
+
+  <nav class="topbar-row2" id="groupedNav">
+    {% for group in nav_groups %}
+    <div class="nav-group">
+      <button class="nav-group-btn" data-group="{{ loop.index }}">{{ group.label }} <span class="chev">&#9662;</span></button>
+      <div class="nav-group-panel">
+        {% for item in group.items %}
+        <a href="{{ url_for(item.endpoint) }}" class="nav-group-link" data-tab="{{ item.tab }}">
+          <span class="ic">{{ item.icon|safe }}</span>{{ item.label }}
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </nav>
+</header>
+{% endif %}
+
+<main class="content">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="flash-wrap">
+        {% for category, message in messages %}
+          <div class="flash flash-{{ category }}">{{ message }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='js/datatable.js') }}"></script>{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

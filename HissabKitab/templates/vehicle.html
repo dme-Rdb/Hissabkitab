@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Vehicle Master — HissabKitab CRM{% endblock %}
+{% block content %}
+<div class="panel">
+  <div class="panel-head"><h3>Vehicle Master</h3><span style="font-size:11px;color:var(--ink-soft)">Source: vehicle_master</span></div>
+  <div class="panel-body"><div id="vehTableMount"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+new DataTableModule({
+  tableKey: 'VEHICLE_MASTER',
+  mount: document.getElementById('vehTableMount'),
+  columns: ['Vehicle No', 'SiZE', 'Type', 'Vehicle_Type', 'Company Name', 'Capacity', 'Route_Zone', 'Loading/Status', 'Vehicle Owner', 'Rate', 'Freight'],
+  filterColumns: ['Vehicle_Type', 'Route_Zone', 'Loading/Status'],
+  title: 'Vehicle Master',
+  formFields: [
+    { name: 'Vehicle No', label: 'Vehicle No' }, { name: 'Complete Number', label: 'Complete Number' },
+    { name: 'SiZE', label: 'Size' }, { name: 'Type', label: 'Type' }, { name: 'Vehicle_Type', label: 'Vehicle Type' },
+    { name: 'Company Name', label: 'Company Name' }, { name: 'Capacity', label: 'Capacity' },
+    { name: 'Route_Zone', label: 'Route Zone' }, { name: 'Loading/Status', label: 'Loading Status' },
+    { name: 'Vehicle Owner', label: 'Vehicle Owner' }, { name: 'Loaded By', label: 'Loaded By' },
+    { name: 'Rate', label: 'Rate', type: 'number' }, { name: 'Freight', label: 'Freight', type: 'number' },
+    { name: 'Advance', label: 'Advance', type: 'number' }
+  ]
+});
+</script>
+{% endblock %}

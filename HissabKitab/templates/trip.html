@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Trip Register — HissabKitab CRM{% endblock %}
+{% block content %}
+<div class="panel" style="margin-bottom:14px;">
+  <div class="panel-head"><h3>Trip / Vehicle Allocation</h3><span style="font-size:11px;color:var(--ink-soft)">trip_master_daily_register + trip_payload_map (many-to-many)</span></div>
+</div>
+<div id="tripTableMount"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const PRESELECT_PAYLOAD = {{ preselect_payload|tojson }};
+  let vehicleList = null, openPayloads = null;
+  const TRIP_COLUMNS = ['Trip Key', 'Date', 'Vehicle No', 'Client Name', 'Pickup from', 'Reporting Status', 'Loading Status', 'Freight', 'Net Freight', 'Payment'];
+
+  function loadMeta(cb) {
+    apiGet('/trip/api/vehicle-list').then(function (v) {
+      vehicleList = v;
+      apiGet('/trip/api/open-requirements').then(function (p) { openPayloads = p; cb(); });
+    });
+  }
+
+  function renderTripForm(mount, existing, helpers) {
+    loadMeta(function () {
+      mount.innerHTML = `
+        <div class="form-grid" style="grid-template-columns:1fr;">
+          <div class="form-field"><label>Trip Date</label><input type="date" class="input tf" data-f="Date" value="${escapeAttr(existing && existing['Date'] || '')}"></div>
+          <div class="form-field"><label>Vehicle No</label>
+            <select class="input tf" data-f="Vehicle No">${vehicleList.map(v => `<option ${existing && existing['Vehicle No'] === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}</select></div>
+          <div class="form-field"><label>Vehicle Size</label><input class="input tf" data-f="Vehicle Size" value="${escapeAttr(existing && existing['Vehicle Size'] || '')}"></div>
+          <div class="form-field"><label>Client Name</label><input class="input tf" data-f="Client Name" value="${escapeAttr(existing && existing['Client Name'] || '')}"></div>
+          <div class="form-field"><label>Pickup From</label><input class="input tf" data-f="Pickup from" value="${escapeAttr(existing && existing['Pickup from'] || '')}"></div>
+          <div class="form-field"><label>Drop Location</label><input class="input tf" data-f="Same Day Drop Location" value="${escapeAttr(existing && existing['Same Day Drop Location'] || '')}"></div>
+          <div class="form-field"><label>Reporting Status</label><input class="input tf" data-f="Reporting Status" value="${escapeAttr(existing && existing['Reporting Status'] || '')}"></div>
+          <div class="form-field"><label>Loading Status</label><input class="input tf" data-f="Loading Status" value="${escapeAttr(existing && existing['Loading Status'] || '')}"></div>
+          <div class="form-field"><label>Freight</label><input type="number" class="input tf" data-f="Freight" value="${escapeAttr(existing && existing['Freight'] || '')}"></div>
+        </div>
+
+        <h4 style="margin:16px 0 8px;font-size:12.5px;color:var(--ink-soft);text-transform:uppercase;">Allocate Payloads to this Vehicle (many-to-many)</h4>
+        <div id="allocList"></div>
+        <div style="display:flex;gap:6px;margin-top:8px;">
+          <select class="input" id="addPayloadSelect" style="flex:1">
+            <option value="">-- pick open payload to add --</option>
+            ${openPayloads.map(p => `<option value="${escapeAttr(p['Enquiry Payload Key'])}">${escapeHtml(p['Enquiry Payload Key'])} — ${escapeHtml(p['Client Name'])} (${escapeHtml(p['Pickup_Location'] || '')} &rarr; ${escapeHtml(p['Drop_Location'] || '')})</option>`).join('')}
+          </select>
+          <input type="number" class="input" id="addPayloadQty" placeholder="Qty" value="1" style="max-width:70px">
+          <button class="btn btn-accent btn-sm" id="addAllocBtn" type="button">+ Add</button>
+        </div>
+
+        <div style="display:flex;gap:8px;margin-top:16px;">
+          <button class="btn btn-primary" id="tripSaveBtn">Save Trip &amp; Allocations</button>
+          <button class="btn" id="tripCancelBtn">Cancel</button>
+        </div>`;
+
+      const allocList = mount.querySelector('#allocList');
+      let pendingAllocs = [];
+
+      function renderAllocList() {
+        if (!pendingAllocs.length) { allocList.innerHTML = '<div class="empty-state" style="padding:10px">No payloads allocated to this vehicle yet.</div>'; return; }
+        allocList.innerHTML = pendingAllocs.map((a, i) => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px;font-size:12px;">
+            <span>${escapeHtml(a.payloadKey)} &times; ${escapeHtml(a.qty)}</span>
+            <button class="btn btn-icon btn-sm btn-danger" data-i="${i}">&times;</button>
+          </div>`).join('');
+        allocList.querySelectorAll('button[data-i]').forEach(b => b.addEventListener('click', () => {
+          const i = parseInt(b.dataset.i);
+          const a = pendingAllocs[i];
+          if (a.mapId) {
+            apiPost('/trip/api/remove-allocation', { mapId: a.mapId, payloadKey: a.payloadKey }).then(() => { pendingAllocs.splice(i, 1); renderAllocList(); toast('Allocation removed', 'success'); });
+          } else { pendingAllocs.splice(i, 1); renderAllocList(); }
+        }));
+      }
+
+      if (existing && existing['Trip Key']) {
+        apiGet('/trip/api/allocations-for-trip/' + encodeURIComponent(existing['Trip Key'])).then(function (maps) {
+          pendingAllocs = maps.map(m => ({ payloadKey: m['Enquiry Payload Key'], qty: m['Allocated_Quantity'], mapId: m._id }));
+          renderAllocList();
+        });
+      } else {
+        renderAllocList();
+        // NEW FEATURE: arrived here via the Enquiry payload panel's "Allocate to Trip" button
+        if (PRESELECT_PAYLOAD) {
+          pendingAllocs.push({ payloadKey: PRESELECT_PAYLOAD, qty: 1 });
+          renderAllocList();
+          const opt = mount.querySelector(`#addPayloadSelect option[value="${PRESELECT_PAYLOAD}"]`);
+          if (opt) opt.selected = false;
+        }
+      }
+
+      mount.querySelector('#addAllocBtn').addEventListener('click', function () {
+        const sel = mount.querySelector('#addPayloadSelect');
+        const qty = parseInt(mount.querySelector('#addPayloadQty').value) || 1;
+        if (!sel.value) { toast('Pick a payload first', 'error'); return; }
+        pendingAllocs.push({ payloadKey: sel.value, qty: qty });
+        renderAllocList();
+      });
+
+      mount.querySelector('#tripCancelBtn').addEventListener('click', helpers.close);
+      mount.querySelector('#tripSaveBtn').addEventListener('click', function () {
+        const data = {};
+        mount.querySelectorAll('.tf').forEach(inp => data[inp.dataset.f] = inp.value);
+        if (existing) { data._id = existing._id; data['Trip Key'] = existing['Trip Key']; }
+        const newAllocs = pendingAllocs.filter(a => !a.mapId).map(a => ({ payloadKey: a.payloadKey, qty: a.qty }));
+        if (!newAllocs.length) { toast('Allocate at least one payload', 'error'); return; }
+        apiPost('/trip/api/allocate', { trip: data, allocations: newAllocs }).then(function (res) {
+          if (!res.success) { toast(res.error, 'error'); return; }
+          toast('Trip saved', 'success'); helpers.close(); helpers.refresh();
+        }).catch(e => toast(e.message, 'error'));
+      });
+    });
+  }
+
+  const tripTable = new DataTableModule({
+    tableKey: 'TRIP_MASTER',
+    mount: document.getElementById('tripTableMount'),
+    columns: TRIP_COLUMNS,
+    filterColumns: ['Reporting Status', 'Loading Status', 'Vehicle Size'],
+    dateColumn: 'Date',
+    title: 'Trip Register',
+    formRenderer: renderTripForm
+  });
+
+  // Auto-open a blank allocation form pre-loaded with the payload passed
+  // from the Enquiry screen's new "Allocate to Trip" button.
+  if (PRESELECT_PAYLOAD) tripTable.openForm(null);
+})();
+</script>
+{% endblock %}

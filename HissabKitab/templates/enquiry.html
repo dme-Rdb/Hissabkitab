@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block title %}Enquiry Master — HissabKitab CRM{% endblock %}
+{% block content %}
+<div class="panel" style="margin-bottom:14px;">
+  <div class="panel-head"><h3>Enquiry Master</h3><span style="font-size:11px;color:var(--ink-soft)">enquiry_master + enquiry_payload (parent/child)</span></div>
+</div>
+<div id="enqTableMount"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  let formMeta = null, contactsCache = {};
+  const ENQ_COLUMNS = ['Enquiry_Number', 'Enq Date', 'Client Name', 'Contact Person', 'Phone Number', 'Sales Person', 'Enquiry Source', 'Status'];
+
+  function loadFormMeta(cb) {
+    if (formMeta) return cb(formMeta);
+    apiGet('/enquiry/api/form-meta').then(function (meta) { formMeta = meta; cb(meta); });
+  }
+
+  function optionsHtml(list, selected) {
+    return '<option value="">-- select --</option>' + (list || []).map(v =>
+      `<option value="${escapeAttr(v)}" ${v === selected ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('');
+  }
+
+  function payloadRowTemplate(idx, p) {
+    p = p || {};
+    const E = formMeta.enums;
+    return `
+    <div class="panel" data-payload-idx="${idx}" style="margin-bottom:10px;border:1px solid var(--border);">
+      <div class="panel-head" style="padding:8px 12px;">
+        <strong style="font-size:12px;">Payload #${idx + 1} ${p['Enquiry Payload Key'] ? '— ' + escapeHtml(p['Enquiry Payload Key']) : '(new)'}</strong>
+        <div style="display:flex;gap:6px;">
+          ${p['Enquiry Payload Key'] ? `<button class="btn btn-sm allocate-trip-btn allocate-payload-btn" data-key="${escapeAttr(p['Enquiry Payload Key'])}" title="Send this requirement to Trip allocation">&#128666; Allocate to Trip</button>` : ''}
+          <button class="btn btn-icon btn-sm btn-danger remove-payload-btn" title="Remove">&times;</button>
+        </div>
+      </div>
+      <div class="panel-body" style="padding:10px 12px;">
+        <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:8px;">
+          <div class="form-field"><label>Pickup City</label>
+            <select class="input pl-field" data-f="Pickup City">${optionsHtml(formMeta.cities, p['Pickup City'])}</select></div>
+          <div class="form-field"><label>Drop City</label>
+            <select class="input pl-field" data-f="Drop City">${optionsHtml(formMeta.cities, p['Drop City'])}</select></div>
+          <div class="form-field"><label>Required Pickup Date</label>
+            <input type="date" class="input pl-field" data-f="Required Date of Pickup" value="${escapeAttr(p['Required Date of Pickup'] || '')}"></div>
+          <div class="form-field"><label>Required Delivery Date</label>
+            <input type="date" class="input pl-field" data-f="Required Date of Delivery" value="${escapeAttr(p['Required Date of Delivery'] || '')}"></div>
+          <div class="form-field"><label>Payload Type</label>
+            <select class="input pl-field" data-f="Payload_Type">${optionsHtml(E.PAYLOAD_TYPE, p['Payload_Type'])}</select></div>
+          <div class="form-field"><label>No. of Vehicles/Cars/Machines</label>
+            <input type="number" class="input pl-field" data-f="Payload Number_of_Vehicles/Cars/Machines" value="${escapeAttr(p['Payload Number_of_Vehicles/Cars/Machines'] || '')}"></div>
+          <div class="form-field"><label>Recommended Carrier Type</label>
+            <select class="input pl-field" data-f="Recommended Carrier/Truck Type">${optionsHtml(E.CARRIER_TYPE, p['Recommended Carrier/Truck Type'])}</select></div>
+          <div class="form-field"><label>Recommended Carrier Variant</label>
+            <select class="input pl-field" data-f="Recommended Carrier/Truck Variant">${optionsHtml(E.CARRIER_VARIANT, p['Recommended Carrier/Truck Variant'])}</select></div>
+          <div class="form-field"><label>No. of Carrier/Trucks Required</label>
+            <input type="number" class="input pl-field" data-f="Number of Carrier/Trucks Required" value="${escapeAttr(p['Number of Carrier/Trucks Required'] || '')}"></div>
+          <div class="form-field"><label>Dimension Type</label>
+            <select class="input pl-field" data-f="Dimension_type">${optionsHtml(E.DIMENSION_TYPE, p['Dimension_type'])}</select></div>
+          <div class="form-field"><label>Weight (Tons)</label>
+            <input type="number" class="input pl-field" data-f="weight (in Tons)" value="${escapeAttr(p['weight (in Tons)'] || '')}"></div>
+          <div class="form-field"><label>Payload Status</label>
+            <select class="input pl-field" data-f="Truck/Carrier_Status">${optionsHtml(E.PAYLOAD_STATUS, p['Truck/Carrier_Status'] || 'Pending')}</select></div>
+          <div class="form-field" style="grid-column:1/3;"><label>Market Groups (multi-select)</label>
+            <select class="input pl-field" data-f="Market Groups" multiple style="height:64px;">${optionsHtml(formMeta.marketGroups, p['Market Groups'])}</select></div>
+          <div class="form-field" style="grid-column:1/3;"><label>Remarks if Any</label>
+            <textarea class="input pl-field" data-f="Remarks if Any" rows="2">${escapeHtml(p['Remarks if Any'] || '')}</textarea></div>
+          ${p._id ? `<div class="form-field" style="grid-column:1/3;font-size:11px;color:var(--ink-soft);">
+            Distance: ${escapeHtml(p['Distance'] || '—')} km &nbsp;|&nbsp; TAT: ${escapeHtml(p['TAT_In Days'] || '—')} day(s) &nbsp;|&nbsp;
+            Pickup: ${escapeHtml(p['Pickup_Location'] || '')} &rarr; Drop: ${escapeHtml(p['Drop_Location'] || '')}
+          </div>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function readPayloadPanel(panel) {
+    const out = {};
+    panel.querySelectorAll('.pl-field').forEach(inp => {
+      if (inp.multiple) out[inp.dataset.f] = Array.from(inp.selectedOptions).map(o => o.value).filter(Boolean).join(', ');
+      else out[inp.dataset.f] = inp.value;
+    });
+    return out;
+  }
+
+  function renderEnquiryForm(mount, existing, helpers) {
+    loadFormMeta(function (meta) {
+      const E = meta.enums;
+      const isEdit = !!existing;
+      mount.innerHTML = `
+        <div class="form-grid" style="grid-template-columns:1fr;">
+          <div class="form-field"><label>Enq Date</label><input type="date" class="input hf" data-f="Enq Date" value="${escapeAttr(existing && existing['Enq Date'] || '')}"></div>
+          <div class="form-field"><label>Sales Person</label><select class="input hf" data-f="Sales Person">${optionsHtml(meta.employees, existing && existing['Sales Person'])}</select></div>
+          <div class="form-field"><label>Enquiry Source</label><select class="input hf" data-f="Enquiry Source">${optionsHtml(E.ENQUIRY_SOURCE, existing && existing['Enquiry Source'])}</select></div>
+          <div class="form-field"><label>Client Name</label><select class="input hf" id="clientSelect" data-f="Client Name">${optionsHtml(meta.clients, existing && existing['Client Name'])}</select></div>
+          <div class="form-field"><label>Contact Person</label><select class="input hf" id="contactSelect" data-f="Contact Person"><option value="">-- select client first --</option></select></div>
+          <div class="form-field"><label>Phone Number</label><input class="input hf" id="phoneField" data-f="Phone Number" value="${escapeAttr(existing && existing['Phone Number'] || '')}" readonly></div>
+          <div class="form-field"><label>Email</label><input class="input hf" id="emailField" data-f="Email" value="${escapeAttr(existing && existing['Email'] || '')}" readonly></div>
+          <div class="form-field"><label>Status</label><select class="input hf" data-f="Status">${optionsHtml(E.ENQUIRY_STATUS, (existing && existing['Status']) || 'Pending')}</select></div>
+          <div class="form-field"><label><input type="checkbox" id="marketSearchChk" ${existing && existing['Market Search'] ? 'checked' : ''}> Market Search</label></div>
+        </div>
+
+        <h4 style="margin:16px 0 8px;font-size:12.5px;color:var(--ink-soft);text-transform:uppercase;">Vehicle / Payload Requirements (one or more, required)</h4>
+        <div id="payloadList"></div>
+        <button class="btn btn-accent btn-sm" id="addPayloadRowBtn" type="button">+ Add Payload</button>
+
+        <div style="display:flex;gap:8px;margin-top:16px;">
+          <button class="btn btn-primary" id="enqSaveBtn">Save Enquiry</button>
+          <button class="btn" id="enqCancelBtn">Cancel</button>
+        </div>`;
+
+      const payloadList = mount.querySelector('#payloadList');
+      let payloadCount = 0;
+
+      function addPayloadRow(p) {
+        const div = document.createElement('div');
+        div.innerHTML = payloadRowTemplate(payloadCount, p);
+        const panel = div.firstElementChild;
+        panel.dataset.existingId = (p && p._id) ? p._id : '';
+        panel.querySelector('.remove-payload-btn').addEventListener('click', () => panel.remove());
+        const allocBtn = panel.querySelector('.allocate-payload-btn');
+        if (allocBtn) allocBtn.addEventListener('click', () => {
+          // NEW FEATURE: jump straight to Trip allocation for this payload
+          window.location.href = '/trip?payload=' + encodeURIComponent(allocBtn.dataset.key);
+        });
+        payloadList.appendChild(panel);
+        payloadCount++;
+      }
+
+      mount.querySelector('#addPayloadRowBtn').addEventListener('click', () => addPayloadRow(null));
+
+      const clientSelect = mount.querySelector('#clientSelect');
+      const contactSelect = mount.querySelector('#contactSelect');
+      const phoneField = mount.querySelector('#phoneField');
+      const emailField = mount.querySelector('#emailField');
+
+      function refreshContacts(clientName, preselectContact) {
+        if (!clientName) { contactSelect.innerHTML = '<option value="">-- select client first --</option>'; return; }
+        apiGet('/enquiry/api/contacts-for-client?client=' + encodeURIComponent(clientName)).then(function (res) {
+          contactsCache[clientName] = res;
+          contactSelect.innerHTML = '<option value="">-- select contact --</option>' +
+            res.contacts.map(c => `<option value="${escapeAttr(c.name)}" data-phone="${escapeAttr(c.phone)}" data-email="${escapeAttr(c.email)}" ${c.name === preselectContact ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+          if (preselectContact) { phoneField.value = existing && existing['Phone Number'] || ''; emailField.value = existing && existing['Email'] || ''; }
+        });
+      }
+      clientSelect.addEventListener('change', () => refreshContacts(clientSelect.value, null));
+      contactSelect.addEventListener('change', function () {
+        const opt = contactSelect.selectedOptions[0];
+        phoneField.value = opt ? (opt.dataset.phone || '') : '';
+        emailField.value = opt ? (opt.dataset.email || '') : '';
+      });
+      if (existing && existing['Client Name']) refreshContacts(existing['Client Name'], existing['Contact Person']);
+
+      if (isEdit) {
+        apiGet('/enquiry/api/payloads-for-enquiry/' + encodeURIComponent(existing['Enq Key'])).then(function (rows) {
+          if (rows.length) rows.forEach(r => addPayloadRow(r));
+          else addPayloadRow(null);
+        });
+      } else {
+        addPayloadRow(null);
+      }
+
+      mount.querySelector('#enqCancelBtn').addEventListener('click', helpers.close);
+      mount.querySelector('#enqSaveBtn').addEventListener('click', function () {
+        const header = {};
+        mount.querySelectorAll('.hf').forEach(inp => header[inp.dataset.f] = inp.value);
+        header['Market Search'] = mount.querySelector('#marketSearchChk').checked ? 'Yes' : 'No';
+
+        const payloadPanels = Array.from(payloadList.children);
+        if (!payloadPanels.length) { toast('Add at least one payload requirement', 'error'); return; }
+        const payloads = payloadPanels.map(p => readPayloadPanel(p));
+
+        if (isEdit) {
+          apiPost('/enquiry/api/update-header/' + existing._id, header).then(() => {
+            const updates = payloadPanels.map((panel, i) => {
+              const data = payloads[i];
+              if (panel.dataset.existingId) return apiPost('/enquiry/api/update-payload/' + panel.dataset.existingId, data);
+              return apiPost('/enquiry/api/add-payload', { enqKey: existing['Enq Key'], enqNumber: existing['Enquiry_Number'], header: header, payload: data });
+            });
+            Promise.all(updates).then(() => { toast('Enquiry updated', 'success'); helpers.close(); helpers.refresh(); });
+          }).catch(e => toast(e.message, 'error'));
+        } else {
+          apiPost('/enquiry/api/create-full', { header: header, payloads: payloads }).then(function (res) {
+            if (!res.success) { toast(res.error, 'error'); return; }
+            toast('Enquiry ' + res.enquiryNumber + ' created', 'success');
+            helpers.close(); helpers.refresh();
+          }).catch(e => toast(e.message, 'error'));
+        }
+      });
+    });
+  }
+
+  window.enqTable = new DataTableModule({
+    tableKey: 'ENQUIRY_MASTER',
+    mount: document.getElementById('enqTableMount'),
+    columns: ENQ_COLUMNS,
+    filterColumns: ['Status', 'Sales Person', 'Enquiry Source'],
+    dateColumn: 'Enq Date',
+    title: 'Enquiry Master',
+    formRenderer: renderEnquiryForm
+  });
+})();
+</script>
+{% endblock %}

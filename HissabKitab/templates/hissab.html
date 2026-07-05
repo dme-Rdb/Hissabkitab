@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Hissab — HissabKitab CRM{% endblock %}
+{% block content %}
+<div class="kpi-row" id="hissabKpis">
+  <div class="kpi-card"><div class="kpi-label">Total Freight</div><div class="kpi-value">--</div></div>
+  <div class="kpi-card"><div class="kpi-label">Total Expense</div><div class="kpi-value">--</div></div>
+  <div class="kpi-card"><div class="kpi-label">Gross Profit (GP)</div><div class="kpi-value">--</div></div>
+  <div class="kpi-card"><div class="kpi-label">Driver Advance</div><div class="kpi-value">--</div></div>
+</div>
+<div class="panel">
+  <div class="panel-head"><h3>Trip-wise Hissab (Freight, Expense &amp; GP)</h3>
+    <span style="font-size:11px;color:var(--ink-soft)">Source: trip_master_daily_register</span>
+  </div>
+  <div class="panel-body"><div id="hissabTableMount"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function refreshHissabKpis() {
+  apiGet('/hissab/api/summary').then(function (s) {
+    const cards = document.querySelectorAll('#hissabKpis .kpi-value');
+    cards[0].textContent = '₹' + s.freight.toLocaleString('en-IN');
+    cards[1].textContent = '₹' + s.expense.toLocaleString('en-IN');
+    cards[2].textContent = '₹' + s.gp.toLocaleString('en-IN');
+    cards[3].textContent = '₹' + s.advance.toLocaleString('en-IN');
+  });
+}
+refreshHissabKpis();
+
+new DataTableModule({
+  tableKey: 'TRIP_MASTER',
+  mount: document.getElementById('hissabTableMount'),
+  columns: ['Trip Key', 'Date', 'Vehicle No', 'Client Name', 'Freight', 'Loading Unloading Expense', 'Net Freight', 'Kms', 'GP', 'Per KM GP', 'Driver Advance', 'RDBC', 'Bill No', 'Payment'],
+  filterColumns: ['Payment'],
+  dateColumn: 'Date',
+  title: 'Trip Hissab',
+  formFields: [
+    { name: 'Freight', label: 'Freight', type: 'number' },
+    { name: 'Loading Unloading Expense', label: 'Loading/Unloading Expense', type: 'number' },
+    { name: 'Net Freight', label: 'Net Freight', type: 'number' },
+    { name: 'GP', label: 'GP', type: 'number' },
+    { name: 'Per KM GP', label: 'Per KM GP', type: 'number' },
+    { name: 'Driver Advance', label: 'Driver Advance', type: 'number' },
+    { name: 'RDBC', label: 'RDBC' }, { name: 'Bill No', label: 'Bill No' },
+    { name: 'Payment', label: 'Payment Status' }, { name: 'Remarks', label: 'Remarks' }
+  ],
+  onSave: function (data, existing, helpers) {
+    const url = existing ? '/api/table/TRIP_MASTER/update/' + existing._id : '/api/table/TRIP_MASTER/add';
+    apiPost(url, data).then(() => { toast('Hissab updated', 'success'); helpers.close(); helpers.refresh(); refreshHissabKpis(); })
+      .catch(e => toast(e.message, 'error'));
+  }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — HissabKitab CRM{% endblock %}
+{% block content %}
+<div class="kpi-row" id="dashKpis">
+  <div class="kpi-card"><div class="kpi-label">Total Enquiries</div><div class="kpi-value">--</div><div class="kpi-sub" id="kpiEnqSub"></div></div>
+  <div class="kpi-card"><div class="kpi-label">Total Trips</div><div class="kpi-value">--</div></div>
+  <div class="kpi-card"><div class="kpi-label">Vehicles</div><div class="kpi-value">--</div></div>
+  <div class="kpi-card"><div class="kpi-label">Customers</div><div class="kpi-value">--</div></div>
+  <div class="kpi-card"><div class="kpi-label">Net Outstanding (Hissab)</div><div class="kpi-value">--</div></div>
+</div>
+<div class="panel">
+  <div class="panel-head"><h3>Welcome to HissabKitab CRM</h3></div>
+  <div class="panel-body">
+    <p style="color:var(--ink-soft);line-height:1.6">
+      Use the navigation above to move between Enquiry capture, Trip allocation, Hissab (driver/trip P&amp;L),
+      Payments, bulk data imports (Geotracker / FastTag / HPCL) and the Vehicle &amp; Customer masters.
+      Data now lives in BigQuery; every table supports search, column sort, status/date filters, pagination,
+      CSV/Excel export and print.
+    </p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+apiGet('/api/dashboard/stats').then(function (stats) {
+  var cards = document.querySelectorAll('#dashKpis .kpi-value');
+  cards[0].textContent = stats.enquiries;
+  document.getElementById('kpiEnqSub').textContent = stats.openEnquiries + ' open · ' + stats.completedEnquiries + ' complete · ' + stats.lostEnquiries + ' lost';
+  cards[1].textContent = stats.trips;
+  cards[2].textContent = stats.vehicles;
+  cards[3].textContent = stats.customers;
+  cards[4].textContent = '₹' + stats.netOutstanding.toLocaleString('en-IN');
+}).catch(function (e) { toast('Could not load dashboard stats: ' + e.message, 'error'); });
+</script>
+{% endblock %}

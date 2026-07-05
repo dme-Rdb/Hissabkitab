@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Payments — HissabKitab CRM{% endblock %}
+{% block content %}
+<div class="kpi-row" id="paymentKpis">
+  <div class="kpi-card"><div class="kpi-label">Total Credit</div><div class="kpi-value">--</div></div>
+  <div class="kpi-card"><div class="kpi-label">Total Debit</div><div class="kpi-value">--</div></div>
+  <div class="kpi-card"><div class="kpi-label">Net Balance</div><div class="kpi-value">--</div></div>
+  <div class="kpi-card"><div class="kpi-label">Total Transactions</div><div class="kpi-value">--</div></div>
+</div>
+<div class="panel">
+  <div class="panel-head"><h3>Payments — Credit / Debit Ledger</h3></div>
+  <div class="panel-body"><div id="paymentTableMount"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+apiGet('/payments/api/summary').then(function (s) {
+  const c = document.querySelectorAll('#paymentKpis .kpi-value');
+  c[0].textContent = '₹' + s.credit.toLocaleString('en-IN');
+  c[1].textContent = '₹' + s.debit.toLocaleString('en-IN');
+  c[2].textContent = '₹' + s.net.toLocaleString('en-IN');
+  c[3].textContent = s.count;
+});
+
+new DataTableModule({
+  tableKey: 'HISSAB_LEDGER',
+  mount: document.getElementById('paymentTableMount'),
+  columns: ['Payment_Key', 'Trip_Key', 'Customer_Key', 'Payment_Date', 'Payment_Type', 'Amount', 'Payment_Mode', 'Bank', 'Transaction_No', 'Invoice_No'],
+  filterColumns: ['Payment_Type', 'Payment_Mode'],
+  dateColumn: 'Payment_Date',
+  title: 'Payments',
+  formFields: [
+    { name: 'Trip_Key', label: 'Trip Key' }, { name: 'Customer_Key', label: 'Customer Key' },
+    { name: 'Payment_Date', label: 'Payment Date', type: 'date' }, { name: 'Payment_Type', label: 'Type (Credit/Debit)' },
+    { name: 'Amount', label: 'Amount', type: 'number' }, { name: 'Payment_Mode', label: 'Payment Mode' },
+    { name: 'Bank', label: 'Bank' }, { name: 'Transaction_No', label: 'Transaction No' },
+    { name: 'Invoice_No', label: 'Invoice No' }, { name: 'Remarks', label: 'Remarks' }
+  ]
+});
+</script>
+{% endblock %}

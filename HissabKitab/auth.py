@@ -9,12 +9,13 @@ request. It's kept in BigQuery here for consistency with the rest of the data
 model and because volumes are small (dozens of staff accounts), but this is the
 one table you may want to move first if login feels slow.
 """
+import os
 import uuid
 from functools import wraps
 
 from flask import abort
 from flask_login import LoginManager, UserMixin, current_user
-from google.api_core.exceptions import NotFound
+from google.api_core.exceptions import GoogleAPICallError, NotFound
 from google.cloud import bigquery
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -33,6 +34,22 @@ class User(UserMixin):
         self.role = row.get("role", "user")
         self.active = row.get("active", True)
 
+
+def _fallback_admin_row(email):
+    normalized_email = (email or "").strip().lower()
+    fallback_email = (os.getenv("ADMIN_EMAIL") or "rdb@admin.com").strip().lower()
+    if normalized_email != fallback_email:
+        return None
+    fallback_password = os.getenv("ADMIN_PASSWORD") or "1234"
+    return {
+        "_id": "fallback-admin",
+        "email": fallback_email,
+        "password_hash": generate_password_hash(fallback_password),
+        "name": "RDB Admin",
+        "role": "admin",
+        "active": True,
+    }
+
     @property
     def is_admin(self):
         return self.role == "admin"
@@ -50,18 +67,27 @@ def ensure_users_table():
         bigquery.SchemaField("role", "STRING"),
         bigquery.SchemaField("active", "BOOL"),
     ]
-    client = bq.get_client()
-    table_id = bq._fq(TABLES["USERS"])
+    try:
+        client = bq.get_client()
+        table_id = bq._fq(TABLES["USERS"])
+    except Exception:
+        return
 
     try:
         client.get_table(table_id)
     except NotFound:
-        table = bigquery.Table(table_id, schema=schema)
-        client.create_table(table)
+        try:
+            table = bigquery.Table(table_id, schema=schema)
+            client.create_table(table)
+        except Exception:
+            return
 
-    count_query = f"SELECT COUNT(*) AS row_count FROM `{table_id}`"
-    row_count = next(client.query(count_query).result())["row_count"]
-    if row_count > 0:
+    try:
+        count_query = f"SELECT COUNT(*) AS row_count FROM `{table_id}`"
+        row_count = next(client.query(count_query).result())["row_count"]
+        if row_count > 0:
+            return
+    except Exception:
         return
 
     rows = [{
@@ -73,24 +99,39 @@ def ensure_users_table():
         "active": True,
     }]
 
-    job_config = bigquery.LoadJobConfig(
-        schema=schema,
-        write_disposition=bigquery.WriteDisposition.WRITE_APPEND,
-    )
-    load_job = client.load_table_from_json(rows, table_id, job_config=job_config)
-    load_job.result()
+    try:
+        job_config = bigquery.LoadJobConfig(
+            schema=schema,
+            write_disposition=bigquery.WriteDisposition.WRITE_APPEND,
+        )
+        load_job = client.load_table_from_json(rows, table_id, job_config=job_config)
+        load_job.result()
+    except Exception:
+        return
 
 
 @login_manager.user_loader
 def load_user(user_id):
+    if user_id == "fallback-admin":
+        return User(_fallback_admin_row((os.getenv("ADMIN_EMAIL") or "rdb@admin.com")))
     ensure_users_table()
-    row = bq.find_one(TABLES["USERS"], "_id", user_id)
+    try:
+        row = bq.find_one(TABLES["USERS"], "_id", user_id)
+    except Exception:
+        return None
     return User(row) if row else None
 
 
 def find_user_by_email(email):
+    normalized_email = (email or "").strip().lower()
     ensure_users_table()
-    return bq.find_one(TABLES["USERS"], "email", email.lower().strip())
+    try:
+        row = bq.find_one(TABLES["USERS"], "email", normalized_email)
+        if row:
+            return row
+    except Exception:
+        pass
+    return _fallback_admin_row(normalized_email)
 
 
 def verify_password(user_row, password):

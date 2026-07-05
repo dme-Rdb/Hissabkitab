@@ -4,10 +4,24 @@ Central configuration. Mirrors the old Code.gs CONFIG + SHEET_NAMES + ENUMS bloc
 but pointed at BigQuery tables instead of Sheet tabs.
 """
 import os
+import tempfile
+
 from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
+
+
+def _resolve_google_credentials() -> str:
+    raw_json = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+    if raw_json:
+        if os.path.exists(raw_json):
+            return raw_json
+        fd, path = tempfile.mkstemp(prefix="gcp-creds-", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(raw_json)
+        return path
+    return os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "")
 
 
 class Config:
@@ -19,11 +33,12 @@ class Config:
     BQ_LOCATION = os.environ.get("BQ_LOCATION", "asia-south1")
     # Path to a service-account JSON key, OR leave unset to use Application
     # Default Credentials (e.g. when running on Cloud Run / GCE / gcloud auth).
-    GOOGLE_APPLICATION_CREDENTIALS = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "")
+    GOOGLE_APPLICATION_CREDENTIALS = _resolve_google_credentials()
     if GOOGLE_APPLICATION_CREDENTIALS and not os.path.isabs(GOOGLE_APPLICATION_CREDENTIALS):
         GOOGLE_APPLICATION_CREDENTIALS = os.path.abspath(
             os.path.join(BASE_DIR, GOOGLE_APPLICATION_CREDENTIALS)
         )
+    os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = GOOGLE_APPLICATION_CREDENTIALS
 
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"

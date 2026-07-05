@@ -47,8 +47,10 @@ def create_app():
 
     @app.context_processor
     def inject_nav():
-        visible_groups = [g for g in NAV_GROUPS
-                           if not g.get("admin_only") or (current_user.is_authenticated and current_user.is_admin)]
+        is_admin = False
+        if current_user.is_authenticated:
+            is_admin = getattr(current_user, "is_admin", False) or getattr(current_user, "role", "") == "admin"
+        visible_groups = [g for g in NAV_GROUPS if not g.get("admin_only") or is_admin]
         return {"nav_groups": visible_groups}
 
     @app.errorhandler(403)

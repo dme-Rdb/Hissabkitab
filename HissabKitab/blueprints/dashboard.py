@@ -17,12 +17,18 @@ def index():
 @login_required
 def stats():
     """Mirrors getEnums()'s KPI block from Code.gs."""
-    enq = bq.read_all(TABLES["ENQUIRY_MASTER"])["rows"]
-    payload = bq.read_all(TABLES["ENQUIRY_PAYLOAD"])["rows"]
-    trips = bq.read_all(TABLES["TRIP_MASTER"])["rows"]
-    vehicles = bq.read_all(TABLES["VEHICLE_MASTER"])["rows"]
-    customers = bq.read_all(TABLES["CUSTOMER_MASTER"])["rows"]
-    ledger = bq.read_all(TABLES["HISSAB_LEDGER"])["rows"]
+    def safe_rows(table_key):
+        try:
+            return bq.read_all(table_key)["rows"]
+        except Exception:
+            return []
+
+    enq = safe_rows(TABLES["ENQUIRY_MASTER"])
+    payload = safe_rows(TABLES["ENQUIRY_PAYLOAD"])
+    trips = safe_rows(TABLES["TRIP_MASTER"])
+    vehicles = safe_rows(TABLES["VEHICLE_MASTER"])
+    customers = safe_rows(TABLES["CUSTOMER_MASTER"])
+    ledger = safe_rows(TABLES["HISSAB_LEDGER"])
 
     open_statuses = {"Pending", "Searching from Market", "Allotted from RDB",
                      "Allotted from Market", "Partial Allotment"}

@@ -4,8 +4,10 @@ Central configuration. Mirrors the old Code.gs CONFIG + SHEET_NAMES + ENUMS bloc
 but pointed at BigQuery tables instead of Sheet tabs.
 """
 import os
+from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 
 class Config:
@@ -14,9 +16,14 @@ class Config:
     # ---- BigQuery ----
     GCP_PROJECT_ID = os.environ.get("GCP_PROJECT_ID", "")
     BQ_DATASET = os.environ.get("BQ_DATASET", "hissabkitab")
+    BQ_LOCATION = os.environ.get("BQ_LOCATION", "asia-south1")
     # Path to a service-account JSON key, OR leave unset to use Application
     # Default Credentials (e.g. when running on Cloud Run / GCE / gcloud auth).
     GOOGLE_APPLICATION_CREDENTIALS = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "")
+    if GOOGLE_APPLICATION_CREDENTIALS and not os.path.isabs(GOOGLE_APPLICATION_CREDENTIALS):
+        GOOGLE_APPLICATION_CREDENTIALS = os.path.abspath(
+            os.path.join(BASE_DIR, GOOGLE_APPLICATION_CREDENTIALS)
+        )
 
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"

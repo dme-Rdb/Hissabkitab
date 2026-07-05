@@ -35,11 +35,11 @@
   <nav class="topbar-row2" id="groupedNav">
     {% for group in nav_groups %}
     <div class="nav-group">
-      <button class="nav-group-btn" data-group="{{ loop.index }}">{{ group.label }} <span class="chev">&#9662;</span></button>
+      <button class="nav-group-btn" data-group="{{ loop.index }}">{{ group.get('label', '') }} <span class="chev">&#9662;</span></button>
       <div class="nav-group-panel">
-        {% for item in group.items %}
-        <a href="{{ url_for(item.endpoint) }}" class="nav-group-link" data-tab="{{ item.tab }}">
-          <span class="ic">{{ item.icon|safe }}</span>{{ item.label }}
+        {% for item in group.get('items', []) %}
+        <a href="{{ url_for(item.get('endpoint')) }}" class="nav-group-link" data-tab="{{ item.get('tab') }}">
+          <span class="ic">{{ item.get('icon', '')|safe }}</span>{{ item.get('label', '') }}
         </a>
         {% endfor %}
       </div>

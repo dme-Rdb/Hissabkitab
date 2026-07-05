@@ -1,0 +1,4 @@
+.env
+hissabkitab-sa.json
+__pycache__/
+*.pyc

@@ -9,10 +9,13 @@ request. It's kept in BigQuery here for consistency with the rest of the data
 model and because volumes are small (dozens of staff accounts), but this is the
 one table you may want to move first if login feels slow.
 """
+import uuid
 from functools import wraps
 
 from flask import abort
 from flask_login import LoginManager, UserMixin, current_user
+from google.api_core.exceptions import NotFound
+from google.cloud import bigquery
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import bigquery_client as bq
@@ -38,13 +41,55 @@ class User(UserMixin):
         return bool(self.active)
 
 
+def ensure_users_table():
+    schema = [
+        bigquery.SchemaField("_id", "STRING", mode="REQUIRED"),
+        bigquery.SchemaField("email", "STRING", mode="REQUIRED"),
+        bigquery.SchemaField("password_hash", "STRING", mode="REQUIRED"),
+        bigquery.SchemaField("name", "STRING"),
+        bigquery.SchemaField("role", "STRING"),
+        bigquery.SchemaField("active", "BOOL"),
+    ]
+    client = bq.get_client()
+    table_id = bq._fq(TABLES["USERS"])
+
+    try:
+        client.get_table(table_id)
+    except NotFound:
+        table = bigquery.Table(table_id, schema=schema)
+        client.create_table(table)
+
+    count_query = f"SELECT COUNT(*) AS row_count FROM `{table_id}`"
+    row_count = next(client.query(count_query).result())["row_count"]
+    if row_count > 0:
+        return
+
+    rows = [{
+        "_id": str(uuid.uuid4()),
+        "email": "rdb@admin.com",
+        "password_hash": generate_password_hash("1234"),
+        "name": "RDB Admin",
+        "role": "admin",
+        "active": True,
+    }]
+
+    job_config = bigquery.LoadJobConfig(
+        schema=schema,
+        write_disposition=bigquery.WriteDisposition.WRITE_APPEND,
+    )
+    load_job = client.load_table_from_json(rows, table_id, job_config=job_config)
+    load_job.result()
+
+
 @login_manager.user_loader
 def load_user(user_id):
+    ensure_users_table()
     row = bq.find_one(TABLES["USERS"], "_id", user_id)
     return User(row) if row else None
 
 
 def find_user_by_email(email):
+    ensure_users_table()
     return bq.find_one(TABLES["USERS"], "email", email.lower().strip())
 
 
@@ -53,6 +98,7 @@ def verify_password(user_row, password):
 
 
 def create_user(email, password, name, role="user"):
+    ensure_users_table()
     record = {
         "email": email.lower().strip(),
         "password_hash": generate_password_hash(password),

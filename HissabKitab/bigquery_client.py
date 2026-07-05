@@ -12,9 +12,11 @@ role `_row` used to play. Client code (JS) that used to send `_row` now sends
 `_id`.
 """
 import datetime
+import os
 import uuid
 from typing import Any, Dict, List, Optional
 
+from google.api_core.exceptions import NotFound
 from google.cloud import bigquery
 from flask import current_app
 
@@ -25,7 +27,8 @@ def get_client() -> bigquery.Client:
     global _client
     if _client is None:
         project = current_app.config.get("GCP_PROJECT_ID") or None
-        _client = bigquery.Client(project=project)
+        location = current_app.config.get("BQ_LOCATION") or os.environ.get("BQ_LOCATION") or "asia-south1"
+        _client = bigquery.Client(project=project, location=location)
     return _client
 
 
@@ -42,6 +45,27 @@ def get_table_schema(table_name: str) -> List[str]:
     client = get_client()
     table = client.get_table(_fq(table_name))
     return [f.name for f in table.schema]
+
+
+def ensure_table(table_name: str, schema_fields: List[bigquery.SchemaField]) -> None:
+    """Create a table if it does not already exist, or recreate it if it has an incomplete schema."""
+    client = get_client()
+    table_id = _fq(table_name)
+    try:
+        existing_table = client.get_table(table_id)
+    except NotFound:
+        table = bigquery.Table(table_id, schema=schema_fields)
+        client.create_table(table)
+        return
+
+    required_names = {field.name for field in schema_fields}
+    existing_names = {field.name for field in existing_table.schema}
+    if required_names.issubset(existing_names):
+        return
+
+    client.delete_table(table_id, not_found_ok=True)
+    table = bigquery.Table(table_id, schema=schema_fields)
+    client.create_table(table)
 
 
 def _to_jsonable(v: Any) -> Any:
@@ -148,15 +172,41 @@ def get_distinct_values(table_name: str, column: str) -> List[str]:
     return [str(r["v"]) for r in client.query(query).result()]
 
 
+def _parameter_type_and_value(value: Any) -> tuple[str, Any]:
+    if value is None:
+        return "STRING", None
+    if isinstance(value, bool):
+        return "BOOL", value
+    if isinstance(value, int) and not isinstance(value, bool):
+        return "INT64", value
+    if isinstance(value, float):
+        return "FLOAT64", value
+    return "STRING", str(value)
+
+
+def _insert_via_query(table_name: str, record: Dict[str, Any]) -> None:
+    client = get_client()
+    columns = list(record.keys())
+    placeholders = [f"@p{i}" for i in range(len(columns))]
+    quoted_columns = [f"`{col.replace('`', '``')}`" for col in columns]
+    query = (
+        f"INSERT INTO `{_fq(table_name).replace('`', '``')}` "
+        f"({', '.join(quoted_columns)}) VALUES ({', '.join(placeholders)})"
+    )
+    params: List[bigquery.ScalarQueryParameter] = []
+    for i, col in enumerate(columns):
+        ptype, pvalue = _parameter_type_and_value(record[col])
+        params.append(bigquery.ScalarQueryParameter(f"p{i}", ptype, pvalue))
+    job_config = bigquery.QueryJobConfig(query_parameters=params)
+    client.query(query, job_config=job_config).result()
+
+
 def add_record(table_name: str, record: Dict[str, Any]) -> Dict[str, Any]:
     """Inserts a new row. Auto-generates `_id` if not supplied (the BigQuery
     analogue of appendRow() + returning the new row number)."""
-    client = get_client()
     record = dict(record)
     record.setdefault("_id", str(uuid.uuid4()))
-    errors = client.insert_rows_json(_fq(table_name), [record])
-    if errors:
-        raise RuntimeError(f"BigQuery insert error on {table_name}: {errors}")
+    _insert_via_query(table_name, record)
     return {"success": True, "id": record["_id"]}
 
 
@@ -194,10 +244,8 @@ def bulk_append(table_name: str, headers: List[str], rows_2d: List[List[Any]]) -
         rec = {h: (row[i] if i < len(row) else "") for i, h in enumerate(headers)}
         rec["_id"] = str(uuid.uuid4())
         records.append(rec)
-    client = get_client()
-    errors = client.insert_rows_json(_fq(table_name), records)
-    if errors:
-        raise RuntimeError(f"BigQuery bulk insert error on {table_name}: {errors}")
+    for record in records:
+        _insert_via_query(table_name, record)
     return {"success": True, "inserted": len(records)}
 
 
